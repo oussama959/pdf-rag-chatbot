@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDF RAG Chatbot</title>
+<style>
+  :root { --bg:#f6f7f9; --panel:#fff; --ink:#16202c; --muted:#5d6b7a; --line:#e2e6eb;
+          --accent:#0f766e; --accent-soft:#e6f4f2; --warn:#b45309; --user:#16202c; }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; font:15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background:var(--bg); color:var(--ink); height:100vh; display:flex; flex-direction:column; }
+  header { padding:14px 20px; background:var(--panel); border-bottom:1px solid var(--line);
+           display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; }
+  header p { margin:0; color:var(--muted); font-size:13px; }
+  .tabs { margin-left:auto; display:flex; gap:6px; }
+  .tabs button { border:1px solid var(--line); background:var(--panel); padding:7px 12px;
+                 border-radius:8px; cursor:pointer; font:inherit; font-size:14px; }
+  .tabs button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  main { flex:1; display:grid; grid-template-columns:300px 1fr; min-height:0; }
+  aside { background:var(--panel); border-right:1px solid var(--line); padding:16px; overflow:auto; }
+  aside h2 { font-size:13px; text-transform:none; color:var(--muted); margin:0 0 10px; }
+  .drop { display:block; border:2px dashed var(--line); border-radius:10px; padding:18px; text-align:center;
+          color:var(--muted); cursor:pointer; font-size:14px; }
+  .drop.over { border-color:var(--accent); background:var(--accent-soft); }
+  .docs { list-style:none; padding:0; margin:12px 0; font-size:14px; }
+  .docs li { padding:8px 10px; border:1px solid var(--line); border-radius:8px; margin-bottom:6px; }
+  .docs small { color:var(--muted); display:block; }
+  .status { font-size:13px; color:var(--muted); min-height:20px; }
+  .status.err { color:#b91c1c; }
+  .ghost { border:1px solid var(--line); background:none; border-radius:8px; padding:7px 10px;
+           cursor:pointer; font:inherit; font-size:13px; color:var(--muted); width:100%; }
+  .demo-info { font-size:14px; color:var(--muted); }
+  .chat { display:flex; flex-direction:column; min-height:0; }
+  #messages { flex:1; overflow:auto; padding:20px; display:flex; flex-direction:column; gap:14px; }
+  .msg { max-width:780px; padding:12px 14px; border-radius:12px; white-space:pre-wrap; }
+  .msg.user { align-self:flex-end; background:var(--user); color:#fff; }
+  .msg.bot { align-self:flex-start; background:var(--panel); border:1px solid var(--line); }
+  .cite { background:var(--accent-soft); color:var(--accent); border-radius:5px; padding:0 5px;
+          font-size:12px; font-weight:600; margin:0 1px; }
+  .sources { margin-top:10px; border-top:1px solid var(--line); padding-top:8px; white-space:normal; }
+  .sources details { font-size:13px; margin:4px 0; }
+  .sources summary { cursor:pointer; color:var(--accent); }
+  .sources p { margin:6px 0 6px 14px; color:var(--muted); white-space:pre-wrap; }
+  .meta { font-size:12px; color:var(--muted); margin-top:6px; white-space:normal; }
+  .warn { color:var(--warn); }
+  .suggest { display:flex; gap:8px; flex-wrap:wrap; padding:0 20px 8px; }
+  .suggest button { border:1px solid var(--line); background:var(--panel); border-radius:999px;
+                    padding:6px 12px; cursor:pointer; font:inherit; font-size:13px; }
+  form { display:flex; gap:10px; padding:14px 20px; background:var(--panel); border-top:1px solid var(--line); }
+  textarea { flex:1; resize:none; border:1px solid var(--line); border-radius:10px; padding:10px 12px;
+             font:inherit; min-height:46px; max-height:160px; }
+  form button { background:var(--accent); color:#fff; border:0; border-radius:10px; padding:0 18px;
+                font:inherit; font-weight:600; cursor:pointer; }
+  form button:disabled { opacity:.5; cursor:default; }
+  footer { font-size:12px; color:var(--muted); padding:6px 20px 10px; background:var(--panel); }
+  @media (max-width:760px) {
+    main { grid-template-columns:1fr; }
+    aside { border-right:0; border-bottom:1px solid var(--line); max-height:38vh; }
+    .tabs { margin-left:0; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>PDF RAG Chatbot</h1>
+    <p>Des réponses tirées de vos documents, avec leurs sources.</p>
+  </div>
+  <div class="tabs">
+    <button id="tab-demo" class="on" type="button">Démo : RGPD</button>
+    <button id="tab-mine" type="button">Mes documents</button>
+  </div>
+</header>
+
+<main>
+  <aside>
+    <div id="panel-demo">
+      <h2>Document de démonstration</h2>
+      <p class="demo-info">Le Règlement général sur la protection des données (RGPD), 88 pages,
+        déjà indexé. Posez vos questions en français ou en anglais.</p>
+    </div>
+    <div id="panel-mine" hidden>
+      <h2>Vos documents (PDF, DOCX, TXT · 20 pages max.)</h2>
+      <label class="drop" id="drop">
+        Glissez vos fichiers ici, ou cliquez pour choisir
+        <input id="file" type="file" multiple accept=".pdf,.docx,.txt,.md" hidden>
+      </label>
+      <p class="status" id="status"></p>
+      <ul class="docs" id="docs"></ul>
+      <button class="ghost" id="clear" type="button">Supprimer mes documents</button>
+    </div>
+  </aside>
+
+  <section class="chat">
+    <div id="messages"></div>
+    <div class="suggest" id="suggest"></div>
+    <form id="form">
+      <textarea id="question" placeholder="Posez votre question… (Entrée pour envoyer)" rows="1"></textarea>
+      <button id="send" type="submit">Envoyer</button>
+    </form>
+  </section>
+</main>
+<footer>Démo de portfolio : n'importez pas de documents confidentiels. Vos documents sont supprimés
+  quand vous cliquez sur « Supprimer ». Document de démonstration : Regulation (EU) 2016/679, EUR-Lex, © European Union.</footer>
+
+<script>
+{
+  const $ = (id) => document.getElementById(id);
+  const SUGGESTIONS = [
+    "Combien de temps une entreprise a-t-elle pour répondre à une demande d'accès ?",
+    "What is the maximum fine under the GDPR?",
+    "Qu'est-ce que le droit à l'oubli ?",
+  ];
+  let mode = "demo";
+  let mySession = null;
+
+  async function api(path, options = {}) {
+    const res = await fetch(path, options);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `Erreur ${res.status}`);
+    return data;
+  }
+
+  async function newSession() {
+    mySession = (await api("/api/session", { method: "POST" })).session_id;
+    try { sessionStorage.setItem("session", mySession); } catch (e) {}
+  }
+
+  function currentSession() { return mode === "demo" ? "demo" : mySession; }
+
+  // ---------- messages ----------
+  function addUser(text) {
+    const div = document.createElement("div");
+    div.className = "msg user";
+    div.textContent = text;
+    $("messages").append(div);
+    div.scrollIntoView({ block: "end" });
+  }
+
+  function addBot(text) {
+    const div = document.createElement("div");
+    div.className = "msg bot";
+    div.textContent = text;
+    $("messages").append(div);
+    div.scrollIntoView({ block: "end" });
+    return div;
+  }
+
+  function renderAnswer(div, r) {
+    div.textContent = "";
+    // The answer is text, never HTML: "[1]" becomes a badge, the rest stays plain text.
+    for (const part of r.answer.split(/(\[\d+\])/)) {
+      const m = part.match(/^\[(\d+)\]$/);
+      if (m) {
+        const s = document.createElement("span");
+        s.className = "cite";
+        s.textContent = m[1];
+        div.append(s);
+      } else {
+        div.append(document.createTextNode(part));
+      }
+    }
+    if (r.sources.length) {
+      const box = document.createElement("div");
+      box.className = "sources";
+      for (const s of r.sources) {
+        const d = document.createElement("details");
+        const sum = document.createElement("summary");
+        sum.textContent = `[${s.n}] ${s.label}`;
+        const p = document.createElement("p");
+        p.textContent = s.excerpt + "…";
+        d.append(sum, p);
+        box.append(d);
+      }
+      div.append(box);
+    }
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    const warnings = {
+      invented_source: "Attention : la réponse cite une source qui n'existe pas. Vérifiez-la.",
+      no_source: "Attention : la réponse ne cite aucune source. Vérifiez-la.",
+    };
+    if (warnings[r.check]) {
+      meta.classList.add("warn");
+      meta.textContent = warnings[r.check];
+    } else if (r.model) {
+      meta.textContent = `Réponse générée par ${r.model} à partir des sources ci-dessus.`;
+    }
+    div.append(meta);
+    div.scrollIntoView({ block: "end" });
+  }
+
+  async function ask(question) {
+    if (!question.trim()) return;
+    if (mode === "mine" && !$("docs").children.length) {
+      addBot("Importez d'abord un document dans le panneau de gauche.");
+      return;
+    }
+    addUser(question);
+    $("question").value = "";
+    $("send").disabled = true;
+    const div = addBot("Recherche dans les documents…");
+    try {
+      const r = await api("/api/ask", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: currentSession(), question }),
+      });
+      renderAnswer(div, r);
+    } catch (e) {
+      div.textContent = e.message;
+    } finally {
+      $("send").disabled = false;
+      $("question").focus();
+    }
+  }
+
+  // ---------- upload ----------
+  async function upload(files) {
+    if (!files.length) return;
+    const form = new FormData();
+    form.append("session_id", mySession);
+    for (const f of files) form.append("files", f);
+    $("status").className = "status";
+    $("status").textContent = `Indexation de ${files.length} fichier(s)… (jusqu'à 1 à 2 minutes)`;
+    try {
+      const r = await api("/api/upload", { method: "POST", body: form });
+      for (const d of r.documents) {
+        const li = document.createElement("li");
+        li.textContent = d.file;
+        const small = document.createElement("small");
+        small.textContent = `${d.pages} page(s) · ${d.chunks} passages indexés`;
+        li.append(small);
+        $("docs").append(li);
+      }
+      $("status").textContent = "Prêt. Posez vos questions.";
+    } catch (e) {
+      $("status").className = "status err";
+      $("status").textContent = e.message;
+    }
+  }
+
+  // ---------- mode ----------
+  function setMode(m) {
+    mode = m;
+    $("tab-demo").classList.toggle("on", m === "demo");
+    $("tab-mine").classList.toggle("on", m === "mine");
+    $("panel-demo").hidden = m !== "demo";
+    $("panel-mine").hidden = m !== "mine";
+    $("suggest").hidden = m !== "demo";
+    $("messages").textContent = "";
+    addBot(m === "demo"
+      ? "Bonjour ! Posez une question sur le RGPD. Chaque réponse indique ses sources (page du règlement)."
+      : "Importez vos documents à gauche, puis posez vos questions.");
+  }
+
+  for (const q of SUGGESTIONS) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = q;
+    b.addEventListener("click", () => ask(q));
+    $("suggest").append(b);
+  }
+
+  $("tab-demo").addEventListener("click", () => setMode("demo"));
+  $("tab-mine").addEventListener("click", () => setMode("mine"));
+  $("form").addEventListener("submit", (e) => { e.preventDefault(); ask($("question").value); });
+  $("question").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask($("question").value); }
+  });
+  $("file").addEventListener("change", (e) => { upload([...e.target.files]); e.target.value = ""; });
+  const drop = $("drop");
+  drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", (e) => {
+    e.preventDefault(); drop.classList.remove("over"); upload([...e.dataTransfer.files]);
+  });
+  $("clear").addEventListener("click", async () => {
+    try { await api(`/api/session/${mySession}`, { method: "DELETE" }); } catch (e) {}
+    $("docs").textContent = "";
+    $("status").textContent = "Documents supprimés.";
+    await newSession();
+  });
+
+  setMode("demo");
+  newSession().catch((e) => { $("status").textContent = e.message; });
+}
+</script>
+</body>
+</html>
