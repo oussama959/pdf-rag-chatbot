@@ -14,14 +14,15 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from answer import answer
-from index import add_pages, collection, delete_session
+from build_demo import DEMO, ensure_demo
+from index import EmbeddingUnavailable, add_pages, collection, delete_session
 from ingest import READERS, ingest
 
 MAX_FILE_MB = 5
 MAX_PAGES = 20
 MAX_CHARS = 60_000          # ~20 pages, for Word and text files that have no pages
-DEMO = "demo"               # pre-indexed GDPR, shared by everybody, read-only
 
+ensure_demo()                # GDPR demo, shared by everybody, read-only
 app = FastAPI(title="PDF RAG Chatbot")
 
 
@@ -69,7 +70,11 @@ def upload(session_id: str = Form(...), files: list[UploadFile] = File(...)):
             if len(pages) > MAX_PAGES or chars > MAX_CHARS:
                 raise HTTPException(413, f"{name} : document trop long pour la démo "
                                          f"(maximum {MAX_PAGES} pages).")
-            report.append({"file": name, "pages": len(pages), "chunks": add_pages(session_id, pages)})
+            try:
+                n = add_pages(session_id, pages)
+            except EmbeddingUnavailable as e:
+                raise HTTPException(503, str(e))
+            report.append({"file": name, "pages": len(pages), "chunks": n})
     return {"session_id": session_id, "documents": report}
 
 
