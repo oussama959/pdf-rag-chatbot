@@ -29,7 +29,7 @@ flowchart LR
     D --> E[(Chroma<br/>one collection per session)]
     Q[Question] --> D2[Embedding] --> E
     E -->|top 3 passages| L[LLM on Groq<br/>answer only from sources]
-    L --> R[Answer + citations + excerpts]
+    L --> R[Answer<br/>+ sources]
 ```
 
 1. **Ingestion:** text is read page by page; repeated headers and footers (page numbers,
